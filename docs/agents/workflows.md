@@ -52,6 +52,25 @@ docker compose up -d --build
 
 Toolchain: Rust ≥ 1.88 (edition 2024, let-chains used), target `wasm32-unknown-unknown`, `dx` 0.7.10 (must match dioxus crate version), wasm-bindgen CLI version must equal the `wasm-bindgen` crate version in Cargo.lock (dx downloads it).
 
+## Dev container (.devcontainer/)
+
+VS Code: "Dev Containers: Reopen in Container". Without an editor (`npm i -g @devcontainers/cli`):
+
+```sh
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . claude      # Claude Code inside (login kept in volume musicus-dev-claude)
+devcontainer exec --workspace-folder . bash
+```
+
+Debian build container with the toolchain of CI (a-agent-sandbox). `target/` and `e2e/node_modules` are
+volumes, so container and host builds never mix and every command above works unchanged, `scripts/run-e2e.sh`
+included (Chromium and Firefox of the pinned Playwright are in the image; after a Playwright upgrade raise
+`PLAYWRIGHT_VERSION` in `.devcontainer/Dockerfile`, or run `npx playwright install chromium firefox` inside).
+VS Code copies the host's `.gitconfig` and forwards git credentials and the SSH agent into the container, so
+agents there can push. For a sandbox without push set the user setting
+`dev.containers.gitCredentialHelperConfigLocation` to `none` and start VS Code without `SSH_AUTH_SOCK`.
+The volumes take the owner of the image's user (uid 1000); with another host uid, `chown` them once.
+
 ## Environment pitfalls (seen in practice)
 
 - No local wasm toolchain? Build an image `FROM rust:1.97-bookworm` + `rustup target add wasm32-unknown-unknown` +

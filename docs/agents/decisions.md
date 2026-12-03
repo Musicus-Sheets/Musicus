@@ -592,3 +592,10 @@ plan's roadmap must ship in 1.0.0. Each entry has a **State** line.
 - Serves: R-OPS-030, R-OPS-026, R-OPS-029, R-OPS-001.
 - State: applied (PR H). Built-in client ≈ 5.4 MB (the release client, uncompressed; dx 0.7 writes no `.br`/`.gz`); compression on the fly or at build time is open. `build.rs` refuses a release build (`MUSICUS_RELEASE_BUILD`) without the feature (PR G).
 - If you change it: a release program without the feature serves no client (R-OPS-030 broken); keep `--web-dir` overriding the built-in client; keep the `nosniff`-safe MIME types (`.wasm` ⇒ `application/wasm`, `.mjs` ⇒ `text/javascript`).
+
+### a-agent-sandbox
+- Decision: development and coding agents can run in a dev container `.devcontainer/` (Dockerfile + `devcontainer.json`), separate from the shipped image: `rust:1.97-bookworm` (same base and Rust as the `Dockerfile` and CI, `dx` 0.7.10, node 22, Playwright of `e2e/package-lock.json` with Chromium and Firefox), repo bind-mounted at `/workspace`, `target/` and `e2e/node_modules` as named volumes over the repo paths (container artefacts never mix with host builds; scripts keep their default paths), non-root user with the host uid/gid (`updateRemoteUserUID`), `--cap-drop=ALL`, `no-new-privileges`, no Docker socket, no host credentials. Debian, not Alpine: Playwright's browsers and dx's downloaded tools need glibc.
+- Why: agents run commands unattended; the container limits them to the repository and the network while keeping every AGENTS.md command working, browser tests included.
+- Serves: — (development tooling).
+- State: applied.
+- If you change it: keep the Rust, dx, node and Playwright versions in step with the workflows and `e2e/package-lock.json`.

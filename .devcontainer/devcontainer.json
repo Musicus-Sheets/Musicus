@@ -1,0 +1,39 @@
+// Dev container for Musicus (a-agent-sandbox): VS Code "Reopen in Container", JetBrains, or the CLI:
+//   devcontainer up --workspace-folder .
+//   devcontainer exec --workspace-folder . claude
+// Docs: docs/agents/workflows.md ("Dev container").
+{
+  "name": "Musicus",
+  "build": { "dockerfile": "Dockerfile" },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "agent",
+  "updateRemoteUserUID": true,
+  "mounts": [
+    // The container's builds never mix with the host's; scripts keep their usual paths.
+    "source=musicus-dev-target,target=/workspace/target,type=volume",
+    "source=musicus-dev-node-modules,target=/workspace/e2e/node_modules,type=volume",
+    "source=musicus-dev-cargo-registry,target=/usr/local/cargo/registry,type=volume",
+    "source=musicus-dev-cargo-git,target=/usr/local/cargo/git,type=volume",
+    "source=musicus-dev-dx-tools,target=/home/agent/.local/share/.dx,type=volume",
+    // Claude Code login and settings survive rebuilds.
+    "source=musicus-dev-claude,target=/home/agent/.claude,type=volume"
+  ],
+  "containerEnv": {
+    "CLAUDE_CONFIG_DIR": "/home/agent/.claude"
+  },
+  "remoteEnv": {
+    "ANTHROPIC_API_KEY": "${localEnv:ANTHROPIC_API_KEY}"
+  },
+  // Sandbox: no extra privileges, no Docker socket; the browsers need a larger /dev/shm.
+  "runArgs": ["--cap-drop=ALL", "--security-opt=no-new-privileges", "--shm-size=1g"],
+  "postCreateCommand": "git submodule update --init && ./scripts/fetch-pdfjs.sh && (cd e2e && npm ci)",
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer", "anthropic.claude-code", "tamasfe.even-better-toml"],
+      "settings": {
+        "rust-analyzer.cargo.targetDir": true
+      }
+    }
+  }
+}
