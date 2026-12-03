@@ -87,7 +87,7 @@ pub fn Library() -> Element {
                 },
                 Some(Ok(list)) => rsx! {
                     div { class: "score-list",
-                        for score in sorted(list, by_number()).iter() {
+                        for score in sorted(list, by_number(), crate::locale::compare).iter() {
                             ScoreCard { key: "{score.id}", score: score.clone(), names: names.clone(), programme: None,
                                 focus: focus == Some(score.id) }
                         }
@@ -99,10 +99,10 @@ pub fn Library() -> Element {
 }
 
 /// By title, or by archive number ("28" before "304", pieces without a
-/// number last, then by title), with the UI language's collation
-/// (a-browser-sort; the server's order is only a stable default).
-fn sorted(list: &[Score], by_number: bool) -> Vec<Score> {
-    use crate::locale::compare;
+/// number last, then by title), with `compare` (`locale::compare`: the UI
+/// language's collation, a-browser-sort; the server's order is only a stable
+/// default).
+fn sorted(list: &[Score], by_number: bool, compare: impl Fn(&str, &str) -> std::cmp::Ordering) -> Vec<Score> {
     let mut list = list.to_vec();
     list.sort_by(|a, b| {
         let by_title = || compare(&a.title, &b.title);
@@ -182,7 +182,7 @@ pub fn ScoreCard(
                 }
             }
             div { class: "parts",
-                for part in crate::names::sorted(&score.parts) {
+                for part in crate::names::sorted(&score.parts, crate::locale::compare) {
                     PartTile { key: "{part.id}", part: part.clone(), names: names.clone(), programme, manage }
                 }
             }
@@ -236,5 +236,59 @@ fn PartLink(part: Part, names: HashMap<i64, String>, programme: Option<i64>) -> 
                 span { class: "muted small", "{instruments.join(\", \")}" }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use musicus_api::naming::natural_cmp;
+
+    fn score(id: i64, title: &str, number: Option<&str>) -> Score {
+        Score {
+            id,
+            title: title.to_owned(),
+            subtitle: None,
+            composer: None,
+            arranger: None,
+            genre: None,
+            tags: Vec::new(),
+            notes: None,
+            archive_number: number.map(str::to_owned),
+            parts: Vec::new(),
+        }
+    }
+
+    fn ids(v: &[Score]) -> Vec<i64> {
+        v.iter().map(|s| s.id).collect()
+    }
+
+    fn list() -> Vec<Score> {
+        vec![
+            score(1, "Zebra", None),
+            score(2, "Alpha", Some("304")),
+            score(3, "Anthem", None),
+            score(4, "Yankee", Some("28")),
+        ]
+    }
+
+    #[test]
+    fn by_title_ignores_the_number() {
+        assert_eq!(ids(&sorted(&list(), false, str::cmp)), [2, 3, 4, 1]);
+        assert_eq!(ids(&sorted(&list(), false, |a: &str, b: &str| b.cmp(a))), [1, 4, 3, 2]);
+    }
+
+    #[test]
+    fn by_number_puts_pieces_without_number_last_by_title() {
+        assert_eq!(ids(&sorted(&list(), true, natural_cmp)), [4, 2, 3, 1]);
+        // The comparison orders the numbers; "none last" does not depend on it.
+        assert_eq!(ids(&sorted(&list(), true, str::cmp)), [4, 2, 3, 1]);
+        assert_eq!(ids(&sorted(&list(), true, |a: &str, b: &str| b.cmp(a))), [2, 4, 1, 3]);
+    }
+
+    #[test]
+    fn equal_numbers_go_by_title() {
+        let list = [score(1, "March", Some("7")), score(2, "Hymn", Some("7"))];
+        assert_eq!(ids(&sorted(&list, true, str::cmp)), [2, 1]);
     }
 }

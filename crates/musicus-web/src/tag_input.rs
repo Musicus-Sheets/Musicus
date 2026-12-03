@@ -169,7 +169,7 @@ pub fn TagInput(
         }
     };
     let id_keys = id.clone();
-    let offered = suggest::suggestions(&suggestions, &text.read(), &tags.read());
+    let offered = suggest::suggestions(&suggestions, &text.read(), &tags.read(), crate::locale::compare);
     let shown = open() && !offered.is_empty();
     let offered_keys = offered.clone();
     // Taking a suggestion: it becomes a chip like typed text.

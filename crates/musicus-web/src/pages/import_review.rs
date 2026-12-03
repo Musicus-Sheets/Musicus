@@ -211,7 +211,7 @@ pub fn ImportReview(id: Id) -> Element {
     let committed = r.pieces.iter().filter(|p| p.state == ItemState::Committed).count();
     // Sorted in the browser before paging (a-browser-sort).
     let mut shown: Vec<&ReviewPiece> = r.pieces.iter().filter(|p| filter().keeps(p)).collect();
-    shown.sort_by(|a, b| crate::pages::import::cmp_pieces(a, b));
+    shown.sort_by(|a, b| crate::pages::import::cmp_pieces(a, b, crate::locale::compare));
     let pages = shown.len().div_ceil(PAGE).max(1);
     let current = page().min(pages - 1);
     let visible: Vec<ReviewPiece> = shown.iter().skip(current * PAGE).take(PAGE).map(|p| (*p).clone()).collect();
@@ -749,7 +749,7 @@ fn PartRow(
                 if part.readers.is_empty() {
                     span { class: "warn-text", {t::import_readers_none()} }
                 } else {
-                    {crate::pages::import::sorted_join(&part.readers)}
+                    {crate::pages::import::sorted_join(&part.readers, crate::locale::compare)}
                 }
             }
             td { class: "take", "data-label": t::import_col_import(),
