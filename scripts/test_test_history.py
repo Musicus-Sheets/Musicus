@@ -146,6 +146,23 @@ class History(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (next_store / "reports").iterdir()), ["102", "103"])
         self.assertNotIn("report", json.loads((next_store / "runs.json").read_text(encoding="utf-8"))[0])
 
+    def test_coverage_not_compared_across_report_formats(self) -> None:
+        # Format 1 measured the unit tests only, format 2 unit and browser tests together.
+        runs = [run(i) for i in range(1, 5)]
+        reps = {101: report({"s::a": "passed"}, hit=50), 102: report({"s::a": "passed"}, hit=51),
+                103: dict(report({"s::a": "passed"}, hit=60), format=2), 104: dict(report({"s::a": "passed"}, hit=62), format=2)}
+        self.write(runs, reps)
+        self.generate()
+        out = self.d / "out"
+        coverage = (out / "coverage.svg").read_text(encoding="utf-8")
+        self.assertIn(">new</text>", coverage)  # run 3: measured differently, no +9.0 bar
+        self.assertNotIn("+9.0", coverage)
+        self.assertIn("+2.0", coverage)
+        self.assertIn("+2.0 pp in 2 runs", (out / "tiles.svg").read_text(encoding="utf-8"))
+        crates = (out / "crates.svg").read_text(encoding="utf-8")
+        self.assertIn("tick = 2 runs ago", crates)
+        self.assertIn("+2.0 pp", crates)
+
     def test_no_report_at_all(self) -> None:
         self.write([run(1, "cancelled")], {})
         args = ["--runs", str(self.d / "runs.json"), "--reports", str(self.d / "reports"), "--out", str(self.d / "out")]

@@ -133,6 +133,22 @@ def coverage_pct(rep: dict | None) -> float | None:
     return 100 * cov["hit"] / cov["lines"] if cov and cov.get("lines") else None
 
 
+def report_format(rep: dict | None) -> int:
+    return (rep or {}).get("format", 1)
+
+
+def coverage_base(runs: list[dict]) -> tuple[dict | None, int]:
+    """The oldest report of the window whose coverage can be compared with the newest one, and the
+    number of runs it spans. Reports of another `format` measured coverage differently (format 2:
+    unit and browser tests together, format 1: unit tests only), so they are not compared."""
+    reported = [(i, r["report"]) for i, r in enumerate(runs) if (r["report"] or {}).get("coverage")]
+    if not reported:
+        return None, 0
+    newest = report_format(reported[-1][1])
+    i, rep = next((i, rep) for i, rep in reported if report_format(rep) == newest)
+    return rep, len(runs) - i
+
+
 def req_pct(rep: dict | None) -> float | None:
     req = (rep or {}).get("requirements")
     return 100 * req["tested"] / req["total"] if req and req.get("total") else None
@@ -221,13 +237,14 @@ def tiles(runs: list[dict]) -> str:
             break
         streak += 1
     tests_delta = total(cur) - total(first)
-    cov, cov0 = coverage_pct(cur), coverage_pct(first)
+    base, span = coverage_base(runs)
+    cov, cov0 = coverage_pct(cur), coverage_pct(base) if base is not cur else None
     req, req0 = req_pct(cur), req_pct(first)
     items = [
         ("Last run on main", last_label, " · ".join(x for x in (runs[-1]["sha"], runs[-1]["pr"]) if x), tone),
         ("Tests", str(total(cur)), f"{tests_delta:+d} in {n} runs" if tests_delta else f"±0 in {n} runs", None),
         ("Line coverage", f"{cov:.1f} %" if cov is not None else "–",
-         f"{signed(cov - cov0, ' pp')} in {n} runs" if cov is not None and cov0 is not None else "", None),
+         f"{signed(cov - cov0, ' pp')} in {span} runs" if cov is not None and cov0 is not None else "", None),
         ("Requirements tested", f"{req:.1f} %" if req is not None else "–",
          f"{cur['requirements']['tested']} of {cur['requirements']['total']} implemented" if req is not None else "", None),
         ("Green streak", f"{streak} run{'s' if streak != 1 else ''}",
@@ -314,12 +331,15 @@ def coverage_chart(runs: list[dict]) -> str:
     slot = (W - left - right) / len(runs)
     bw = min(slot * 0.56, 40)
     deltas: list[float | None] = []
-    prev = None
+    changed: list[bool] = []  # coverage measured differently from the run before (report format)
+    prev, prev_format = None, None
     for r in runs:
         pct = coverage_pct(r["report"])
-        deltas.append(round(pct - prev, 1) if pct is not None and prev is not None else None)
+        same = prev_format is None or report_format(r["report"]) == prev_format
+        deltas.append(round(pct - prev, 1) if pct is not None and prev is not None and same else None)
+        changed.append(pct is not None and prev is not None and not same)
         if pct is not None:
-            prev = pct
+            prev, prev_format = pct, report_format(r["report"])
     biggest = max((abs(d) for d in deltas if d is not None), default=0)
     limit = max(0.5, math.ceil(biggest * 2) / 2)
     sc = 55 / limit
@@ -335,6 +355,10 @@ def coverage_chart(runs: list[dict]) -> str:
         pct = coverage_pct(r["report"])
         if pct is None:
             body += f'<text x="{cx:.1f}" y="{mid + 16}" font-size="11" text-anchor="middle" class="t2">–</text>'
+        elif changed[i]:
+            body += (f"<g><title>{escape(r['sha'])}: {pct:.1f} %, measured differently from here on (report format "
+                     f"{report_format(r['report'])}), not compared</title><text x=\"{cx:.1f}\" y=\"{mid - 5}\" "
+                     'font-size="10" text-anchor="middle" class="t2">new</text></g>')
         elif d is not None:
             t = f"<title>{escape(r['sha'])}: {pct:.1f} % ({signed(d, ' pp')})</title>"
             if d > 0:
@@ -399,7 +423,9 @@ def crates_chart(runs: list[dict]) -> str | None:
     reported = [r["report"] for r in runs if r["report"] and r["report"].get("coverage")]
     if not reported:
         return None
-    now, old = reported[-1]["coverage"]["groups"], reported[0]["coverage"]["groups"]
+    base, span = coverage_base(runs)
+    now = reported[-1]["coverage"]["groups"]
+    old = base["coverage"]["groups"] if base is not reported[-1] else {}
     rows = []
     for name, g in sorted(now.items(), key=lambda kv: -kv[1]["hit"] / max(kv[1]["lines"], 1)):
         pct = 100 * g["hit"] / g["lines"] if g["lines"] else 0
@@ -407,9 +433,9 @@ def crates_chart(runs: list[dict]) -> str | None:
         before = 100 * o["hit"] / o["lines"] if o and o["lines"] else None
         label = f"{name} (host tests)" if name == "musicus-web" else name
         rows.append((label, "", [(pct / 100, "var(--bar)")], before / 100 if before is not None else None,
-                     f"{pct:.1f} %", signed(pct - before, " pp") if before is not None else "new",
-                     f"{name}: {pct:.1f} % of {g['lines']} lines" + (f" ({before:.1f} % {len(runs)} runs ago)" if before is not None else "")))
-    return hbars("Line coverage per part", f"Bar = now · tick = {len(runs)} runs ago", rows)
+                     f"{pct:.1f} %", signed(pct - before, " pp") if before is not None else ("new" if old else ""),
+                     f"{name}: {pct:.1f} % of {g['lines']} lines" + (f" ({before:.1f} % {span} runs ago)" if before is not None else "")))
+    return hbars("Line coverage per part", f"Bar = now · tick = {span} runs ago" if old else "Bar = now", rows)
 
 
 def goals_chart(runs: list[dict]) -> str | None:
