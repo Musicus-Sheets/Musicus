@@ -100,10 +100,19 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      # The Playwright of e2e/package-lock.json: the e2e jobs run in its container image (a-e2e-ci).
+      playwright: ${{ steps.pw.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Playwright version
+        id: pw
+        run: |
+          version="$(jq -r '.packages["node_modules/playwright"].version // empty' e2e/package-lock.json)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::No Playwright version in e2e/package-lock.json"; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -151,15 +160,21 @@ jobs:
     name: e2e (${{ matrix.test }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Microsoft's Playwright image of the version npm ci installs: browsers and their system
+    # libraries are in it, so nothing is installed with apt (that step took 10 s to 11 min).
+    # Options as Playwright recommends: the runner's uid (workspace access, no browser as root),
+    # the host's IPC namespace (Chromium crashes with Docker's 64 MB /dev/shm), an init process.
+    container:
+      image: mcr.microsoft.com/playwright:v${{ needs.build.outputs.playwright }}-noble
+      options: --user 1001 --ipc=host --init
     strategy:
       fail-fast: false
       matrix:
+        # Chromium; smoke-firefox runs smoke.mjs in Firefox (run-e2e.sh sets BROWSER=firefox).
         test: [smoke, german, pseudo, outage]
-        browser: [chromium]
         blocking: [true]
         include:
           - test: smoke-firefox
-            browser: firefox
             blocking: false
     # Firefox does not block: a failure there shows as a failed job, the run stays green.
     continue-on-error: ${{ !matrix.blocking }}
@@ -180,36 +195,21 @@ jobs:
       - name: Install the test dependencies
         working-directory: e2e
         run: npm ci --no-audit --no-fund
-      - name: Playwright version
-        id: pw
-        working-directory: e2e
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >>"$GITHUB_OUTPUT"
-      - name: Playwright browsers (cached)
-        id: pw-cache
-        uses: actions/cache@v4
+      # scripts/e2e-junit.py needs Python, which the image lacks: from the runner's tool cache, no apt.
+      - uses: actions/setup-python@v5
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ steps.pw.outputs.version }}-${{ matrix.browser }}-${{ runner.os }}-${{ runner.arch }}
-      - name: Install the browser
-        working-directory: e2e
-        env:
-          BROWSER_NAME: ${{ matrix.browser }}
-          CACHE_HIT: ${{ steps.pw-cache.outputs.cache-hit }}
-        run: |
-          if [[ "$CACHE_HIT" == true ]]; then
-            npx playwright install-deps "$BROWSER_NAME"
-          else
-            npx playwright install --with-deps "$BROWSER_NAME"
-          fi
+          python-version: "3.12"
       - name: Run e2e/${{ matrix.test }}
         env:
           MUSICUS_SERVER: e2e-build/musicus-server
           MUSICUS_WEB: e2e-build/web
           E2E_JUNIT: results/e2e-${{ matrix.test }}-junit.xml
-          # One profile per server process (outage starts several), written when it stops.
-          LLVM_PROFILE_FILE: ${{ github.workspace }}/results/profraw/e2e-${{ matrix.test }}-%p-%m.profraw
           TEST: ${{ matrix.test }}
-        run: scripts/run-e2e.sh "$TEST" e2e-out
+        # One profile per server process (outage starts several), written when it stops. Built from
+        # $GITHUB_WORKSPACE: in a container job, ${{ github.workspace }} is the path on the host.
+        run: |
+          export LLVM_PROFILE_FILE="$GITHUB_WORKSPACE/results/profraw/e2e-$TEST-%p-%m.profraw"
+          scripts/run-e2e.sh "$TEST" e2e-out
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
