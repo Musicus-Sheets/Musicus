@@ -1,4 +1,4 @@
-# GitHub setup: bot for `/update-submodules`, release pipeline, Release Builder
+# GitHub setup: bot for `/update-submodules`, release pipeline, Release Builder, test history
 
 A comment `/update-submodules` on a pull request of this repository runs the workflow
 `Update submodules` (`.github/workflows/update-submodules.yml`). It moves the pull request's
@@ -123,3 +123,21 @@ pull request comment.
 
 The environment and its secret exist only in `Musicus`: the job runs there and reaches the docs
 repositories through the app's installation.
+
+# Test history (issue "Tests on main")
+
+After every push to `main`, the job `history` of the workflow `Tests` (`.github/workflows/tests.yml`,
+decision `a-test-history` in `docs/agents/decisions.md`) force-pushes charts and the stored history
+(the `report.json` of the last 15 runs, so it outlives the artifacts) to the branch `test-history`
+and rewrites the issue "Tests on main" (label `test-history`). It uses the workflow's
+own `GITHUB_TOKEN` (`contents: write`, `issues: write`, `actions: read` for that job only). Setup:
+
+1. After the first push to `main` with the job: open the issue (Issues, label `test-history`) and
+   **Pin issue** (in its right sidebar). The workflow token may not pin issues. Lock the
+   conversation too if you like: the workflow rewrites the body and never reads comments.
+2. A branch ruleset or protection that covers all branches (`*` or `~ALL`) must leave
+   `test-history` out, or allow force pushes there by GitHub Actions: otherwise the step
+   "Publish the charts" fails and the issue keeps the old charts (the job never fails the run).
+3. Do not delete the branch `test-history`: it holds the history (the next run rebuilds what the
+   artifacts still have, at most 90 days). Do not delete the issue's label or close the issue: a closed issue is not found, and the next
+   run opens a new one (pin that one).

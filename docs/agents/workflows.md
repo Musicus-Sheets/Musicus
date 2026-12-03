@@ -4,7 +4,7 @@
 
 ```sh
 cargo build                       # api + server (web excluded from default-members)
-cargo test                        # api unit, i18n unit + catalogue checks, server unit, API integration tests, no_prose, release scripts + program smoke test (tests/release_tools.rs; needs python3, git), test-report script (tests/ci_tools.rs)
+cargo test                        # api unit, i18n unit + catalogue checks, server unit, API integration tests, no_prose, release scripts + program smoke test (tests/release_tools.rs; needs python3, git), test-report and test-history scripts (tests/ci_tools.rs)
 cargo test -p musicus-web         # client unit tests on the host (errors.rs: texts, pseudo-locale check); not in default-members
 cargo run --release -p musicus-server --example layout_report -- a.pdf …   # system detection per page (regressions)
 cargo clippy --all-targets        # must be warning-free
@@ -26,6 +26,9 @@ LLVM_PROFILE_FILE="$PWD/target/e2e-profraw/%p-%m.profraw" MUSICUS_SERVER=target/
 llvm-profdata merge -sparse -o target/e2e.profdata target/e2e-profraw/*.profraw
 llvm-cov export -format=lcov -instr-profile=target/e2e.profdata -ignore-filename-regex='/(\.cargo|\.rustup|rustc)/' target/cov/release/musicus-server >target/e2e-lcov.info
 # then add --junit target/e2e/german.xml --lcov-e2e target/e2e-lcov.info to the test-report.py line above
+# History of main as in CI (job `history`, a-test-history): the stored history is the branch test-history
+# (`git clone --depth 1 --branch test-history <repo> stored`: runs.json, reports/<run id>/report.json); open out/*.svg in a browser
+python3 scripts/test-history.py --runs stored/runs.json --reports stored/reports --out out --image-base .
 ./scripts/fetch-pdfjs.sh          # once (again after changes of the script); populates crates/musicus-web/public/vendor/pdfjs (gitignored)
 dx build --platform web --package musicus-web            # debug → target/dx/musicus-web/debug/web/public
 dx bundle --platform web --package musicus-web --release # release (needs wasm-opt)
