@@ -98,7 +98,8 @@ jobs:
           exit 1
 
   build:
-    runs-on: ubuntu-latest
+    # The same Ubuntu as the e2e image (-resolute): the server binary needs its glibc or an older one.
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     outputs:
       # The Playwright of e2e/package-lock.json: the e2e jobs run in its container image (a-e2e-ci).
@@ -164,8 +165,9 @@ jobs:
     # libraries are in it, so nothing is installed with apt (that step took 10 s to 11 min).
     # Options as Playwright recommends: the runner's uid (workspace access, no browser as root),
     # the host's IPC namespace (Chromium crashes with Docker's 64 MB /dev/shm), an init process.
+    # -resolute is Ubuntu 26.04, the runner of job build: change both together.
     container:
-      image: mcr.microsoft.com/playwright:v${{ needs.build.outputs.playwright }}-noble
+      image: mcr.microsoft.com/playwright:v${{ needs.build.outputs.playwright }}-resolute
       options: --user 1001 --ipc=host --init
     strategy:
       fail-fast: false
