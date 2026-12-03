@@ -212,7 +212,7 @@ pub fn EditScore(id: i64) -> Element {
                     section { class: "card",
                         h2 { {t::library_parts_count(s.parts.len())} }
                         if s.parts.is_empty() { p { class: "muted", {t::library_parts_none()} } }
-                        for p in crate::names::sorted(&s.parts) {
+                        for p in crate::names::sorted(&s.parts, crate::locale::compare) {
                             PartEditor { key: "{p.id}", part: p.clone(), instruments: all.clone(),
                                 onchange: move |_| score.restart(), ondelete: move |_| score.restart() }
                         }

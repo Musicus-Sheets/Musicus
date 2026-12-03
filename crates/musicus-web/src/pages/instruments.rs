@@ -12,9 +12,10 @@ use musicus_api::{ErrorCode, Instrument, InstrumentInput};
 use musicus_i18n::t;
 use std::collections::BTreeMap;
 
-/// Instruments by family; families and instruments in the UI language's
-/// order (a-browser-sort), instruments without a family last.
-fn by_family(list: &[Instrument]) -> Vec<(String, Vec<Instrument>)> {
+/// Instruments by family; families and instruments in the order of `cmp`
+/// (`locale::compare`: the UI language's order, a-browser-sort), instruments
+/// without a family last.
+fn by_family(list: &[Instrument], cmp: impl Fn(&str, &str) -> std::cmp::Ordering) -> Vec<(String, Vec<Instrument>)> {
     let mut map: BTreeMap<(bool, String), Vec<Instrument>> = BTreeMap::new();
     for i in list {
         let key = match &i.family {
@@ -24,9 +25,9 @@ fn by_family(list: &[Instrument]) -> Vec<(String, Vec<Instrument>)> {
         map.entry(key).or_default().push(i.clone());
     }
     let mut out: Vec<(bool, String, Vec<Instrument>)> = map.into_iter().map(|((o, n), v)| (o, n, v)).collect();
-    out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| crate::locale::compare(&a.1, &b.1)));
+    out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| cmp(&a.1, &b.1)));
     for (_, _, items) in out.iter_mut() {
-        crate::locale::sort_by_text(items, |i| &i.name);
+        items.sort_by(|a, b| cmp(&a.name, &b.name));
     }
     out.into_iter().map(|(_, name, items)| (name, items)).collect()
 }
@@ -90,7 +91,7 @@ pub fn Instruments() -> Element {
                     }
                 },
                 Some(Ok(items)) => rsx! {
-                    for (fam, members) in by_family(items) {
+                    for (fam, members) in by_family(items, crate::locale::compare) {
                         section { key: "{fam}", class: "card",
                             h2 { "{fam}" }
                             ul { class: "plain instrument-list",
@@ -178,5 +179,47 @@ fn InstrumentRow(
                 button { class: "danger", onclick: delete, {t::common_delete()} }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn instrument(id: i64, name: &str, family: Option<&str>) -> Instrument {
+        Instrument { id, name: name.to_owned(), family: family.map(str::to_owned) }
+    }
+
+    fn shape(groups: &[(String, Vec<Instrument>)]) -> Vec<(String, Vec<i64>)> {
+        groups.iter().map(|(f, v)| (f.clone(), v.iter().map(|i| i.id).collect())).collect()
+    }
+
+    #[test]
+    fn families_and_names_by_the_comparison_without_family_last() {
+        let list = [
+            instrument(1, "Triangle", None),
+            instrument(2, "Tuba", Some("Brass")),
+            instrument(3, "Flute", Some("Woodwind")),
+            instrument(4, "Horn", Some("Brass")),
+            instrument(5, "Accordion", None),
+        ];
+        let other = t::admin_instruments_other_family();
+        assert_eq!(
+            shape(&by_family(&list, str::cmp)),
+            [("Brass".to_owned(), vec![4, 2]), ("Woodwind".to_owned(), vec![3]), (other.clone(), vec![5, 1])]
+        );
+        // Reversed: families and names reverse, "Other" stays last.
+        assert_eq!(
+            shape(&by_family(&list, |a: &str, b: &str| b.cmp(a))),
+            [("Woodwind".to_owned(), vec![3]), ("Brass".to_owned(), vec![2, 4]), (other, vec![1, 5])]
+        );
+    }
+
+    #[test]
+    fn a_family_named_like_other_is_not_merged_with_instruments_without_family() {
+        let other = t::admin_instruments_other_family();
+        let list = [instrument(1, "Kazoo", None), instrument(2, "Theremin", Some(&other))];
+        let got = shape(&by_family(&list, str::cmp));
+        assert_eq!(got, [(other.clone(), vec![2]), (other, vec![1])]);
     }
 }
