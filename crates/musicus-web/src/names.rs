@@ -32,20 +32,65 @@ pub fn key_option(code: &str) -> String {
     t::key_option(code).unwrap_or_else(|| code.to_owned())
 }
 
-/// Order of part names: by the UI language's collation, numbers by value
-/// (a-browser-sort).
-pub fn cmp_names(a: &str, b: &str) -> Ordering {
-    crate::locale::compare(a, b)
-}
-
-/// The parts in display order (by name; the server sends them by id).
-pub fn sorted(parts: &[Part]) -> Vec<&Part> {
+/// The parts in display order: by composed name with `cmp`
+/// (`locale::compare`: the UI language's order, numbers by value,
+/// a-browser-sort); equal names keep the server's order (by id).
+pub fn sorted(parts: &[Part], cmp: impl Fn(&str, &str) -> Ordering) -> Vec<&Part> {
     let mut v: Vec<(String, &Part)> = parts.iter().map(|p| (part_name(p), p)).collect();
-    v.sort_by(|a, b| cmp_names(&a.0, &b.0));
+    v.sort_by(|a, b| cmp(&a.0, &b.0));
     v.into_iter().map(|(_, p)| p).collect()
 }
 
 /// Name of an annotation set; the unnamed one is "My annotations" in the UI language.
 pub fn set_name(set: &AnnotationSet) -> String {
     set.name.clone().unwrap_or_else(t::annotations_set_default_name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use musicus_api::NamedRef;
+
+    fn part(id: i64, label: Option<&str>, instruments: &[&str], key: Option<&str>, voices: &[&str]) -> Part {
+        Part {
+            id,
+            score_id: 1,
+            label: label.map(str::to_owned),
+            instrument_ids: (1..=instruments.len() as i64).collect(),
+            instruments: instruments
+                .iter()
+                .enumerate()
+                .map(|(i, n)| NamedRef { id: i as i64 + 1, name: (*n).to_owned() })
+                .collect(),
+            voices: voices.iter().map(|v| (*v).to_owned()).collect(),
+            transposition: key.map(str::to_owned),
+            notes: None,
+            file: None,
+        }
+    }
+
+    fn ids(v: &[&Part]) -> Vec<i64> {
+        v.iter().map(|p| p.id).collect()
+    }
+
+    #[test]
+    fn parts_are_sorted_by_their_composed_name() {
+        let parts = [
+            part(1, None, &["Trumpet"], None, &["2"]),
+            part(2, Some("Conductor"), &["Trumpet"], None, &[]),
+            part(3, None, &["Trumpet"], None, &["10"]),
+            part(4, None, &["Alto Saxophone"], None, &[]),
+        ];
+        // Custom name "Conductor" sorts by it, not by its instrument; the
+        // comparison decides "2" vs "10" (natural: by value).
+        assert_eq!(ids(&sorted(&parts, naming::natural_cmp)), [4, 2, 1, 3]);
+        assert_eq!(ids(&sorted(&parts, str::cmp)), [4, 2, 3, 1]);
+        assert_eq!(ids(&sorted(&parts, |a: &str, b: &str| b.cmp(a))), [1, 3, 2, 4]);
+    }
+
+    #[test]
+    fn parts_with_equal_names_keep_their_order() {
+        let parts = [part(7, Some("Horn"), &[], None, &[]), part(3, None, &["Horn"], None, &[])];
+        assert_eq!(ids(&sorted(&parts, str::cmp)), [7, 3]);
+    }
 }

@@ -5,7 +5,7 @@
 ```sh
 cargo build                       # api + server (web excluded from default-members)
 cargo test                        # api unit, i18n unit + catalogue checks, server unit, API integration tests, no_prose, release scripts + program smoke test (tests/release_tools.rs; needs python3, git), test-report and test-history scripts (tests/ci_tools.rs)
-cargo test -p musicus-web         # client unit tests on the host (errors.rs: texts, pseudo-locale check); not in default-members
+cargo test -p musicus-web         # client unit tests on the host (errors.rs: texts, pseudo-locale check; connection.rs; sorting/filtering with a test comparator, a-sort-parameter; no JS calls allowed); not in default-members
 cargo run --release -p musicus-server --example layout_report -- a.pdf …   # system detection per page (regressions)
 cargo clippy --all-targets        # must be warning-free
 cargo fmt --check                 # rustfmt.toml: max_width 120

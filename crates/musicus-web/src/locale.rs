@@ -88,9 +88,20 @@ thread_local! {
 /// case and accents ignored at first ("Ölberg" between "Oboe" and "Posaune"),
 /// numbers by value ("Trumpet 2" before "Trumpet 10"). Ties are broken by code
 /// point so the order is total.
+/// Only asks the browser; the interpretation is [`order`] (tested on the host,
+/// the collator itself only in the browser: e2e/german.mjs, a-sort-parameter).
 pub fn compare(a: &str, b: &str) -> std::cmp::Ordering {
     let c = COLLATOR.with(|f| f.call2(&JsValue::NULL, &a.into(), &b.into()).ok().and_then(|v| v.as_f64()));
-    match c {
+    order(c, a, b)
+}
+
+/// The order from the collator's answer `collated` for `a` vs `b`: negative ⇒
+/// `Less`, positive ⇒ `Greater`, zero (or NaN, which the collator never
+/// returns) ⇒ tie broken by code point; `None` (the call failed or did not
+/// return a number) ⇒ `naming::natural_cmp` (no tie-break: names that differ
+/// only in case are `Equal` there, so a stable sort keeps their order).
+pub fn order(collated: Option<f64>, a: &str, b: &str) -> std::cmp::Ordering {
+    match collated {
         Some(x) if x < 0.0 => std::cmp::Ordering::Less,
         Some(x) if x > 0.0 => std::cmp::Ordering::Greater,
         Some(_) => a.cmp(b),
@@ -101,4 +112,46 @@ pub fn compare(a: &str, b: &str) -> std::cmp::Ordering {
 /// Sorts by a text key with [`compare`] (stable).
 pub fn sort_by_text<T>(items: &mut [T], key: impl Fn(&T) -> &str) {
     items.sort_by(|a, b| compare(key(a), key(b)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::order;
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    #[test]
+    fn the_sign_of_the_collator_decides() {
+        // The strings would order the other way by code point: the collator wins.
+        assert_eq!(order(Some(-1.0), "b", "a"), Less);
+        assert_eq!(order(Some(-0.5), "b", "a"), Less);
+        assert_eq!(order(Some(1.0), "a", "b"), Greater);
+        assert_eq!(order(Some(f64::INFINITY), "a", "b"), Greater);
+        assert_eq!(order(Some(f64::NEG_INFINITY), "b", "a"), Less);
+    }
+
+    #[test]
+    fn a_collator_tie_is_broken_by_code_point() {
+        // "Oboe" and "oboe" are equal for a base-sensitivity collator.
+        assert_eq!(order(Some(0.0), "Oboe", "oboe"), Less);
+        assert_eq!(order(Some(0.0), "oboe", "Oboe"), Greater);
+        assert_eq!(order(Some(-0.0), "Öl", "Ol"), Greater);
+        assert_eq!(order(Some(0.0), "same", "same"), Equal);
+    }
+
+    #[test]
+    fn nan_counts_as_a_tie() {
+        // Not a value Intl.Collator returns; documented, not relied upon.
+        assert_eq!(order(Some(f64::NAN), "b", "a"), Greater);
+        assert_eq!(order(Some(f64::NAN), "a", "b"), Less);
+    }
+
+    #[test]
+    fn without_a_collator_the_order_is_natural() {
+        // Case-insensitive, numbers by value (code point order would say otherwise).
+        assert_eq!(order(None, "Trumpet 2", "Trumpet 10"), Less);
+        assert_eq!(order(None, "b", "C"), Less);
+        assert_eq!(order(None, "C", "b"), Greater);
+        // No code point tie-break in this branch.
+        assert_eq!(order(None, "Oboe", "oboe"), Equal);
+    }
 }

@@ -8,6 +8,7 @@ use dioxus::html::Key;
 use dioxus::prelude::*;
 use musicus_i18n::t;
 use std::cell::Cell;
+use std::cmp::Ordering;
 use std::rc::Rc;
 
 /// One entry that can be assigned.
@@ -38,7 +39,18 @@ impl Choice {
 
 /// Lower case without diacritics ("Fučík" → "fucik"), like the server's search.
 pub fn fold(s: &str) -> String {
-    let decomposed = String::from(js_sys::JsString::from(s).normalize("NFD"));
+    // The browser decomposes ("č" → "c" + combining caron); ASCII text is
+    // already decomposed, so it is not sent there (same result, and testable
+    // on the host).
+    if s.is_ascii() {
+        fold_decomposed(s)
+    } else {
+        fold_decomposed(&String::from(js_sys::JsString::from(s).normalize("NFD")))
+    }
+}
+
+/// [`fold`] of text in Unicode normalization form D.
+fn fold_decomposed(decomposed: &str) -> String {
     let mut out = String::with_capacity(decomposed.len());
     for c in decomposed.chars() {
         match c {
@@ -55,9 +67,10 @@ pub fn fold(s: &str) -> String {
     out
 }
 
-/// Chips and options in the UI language's order (a-browser-sort).
-fn sorted(mut options: Vec<Choice>) -> Vec<Choice> {
-    options.sort_by(|a, b| crate::locale::compare(&a.label, &b.label).then(a.id.cmp(&b.id)));
+/// Chips and options by label with `cmp` (`locale::compare`: the UI
+/// language's order, a-browser-sort), equal labels by id.
+fn sorted(mut options: Vec<Choice>, cmp: impl Fn(&str, &str) -> Ordering) -> Vec<Choice> {
+    options.sort_by(|a, b| cmp(&a.label, &b.label).then(a.id.cmp(&b.id)));
     options
 }
 
@@ -112,7 +125,7 @@ pub fn AssignList(
     #[props(default)]
     status: Option<Result<String, String>>,
 ) -> Element {
-    let all = sorted(options);
+    let all = sorted(options, crate::locale::compare);
     let chips: Vec<Choice> = all.iter().filter(|c| assigned.contains(&c.id)).cloned().collect();
     let rest: Vec<Choice> = all.into_iter().filter(|c| !assigned.contains(&c.id)).collect();
     rsx! {
@@ -204,7 +217,7 @@ pub fn Picker(
         }
     };
 
-    let options = sorted(options);
+    let options = sorted(options, crate::locale::compare);
     let terms: Vec<String> = fold(&query()).split_whitespace().map(str::to_owned).collect();
     let filtered: Vec<Choice> = options.iter().filter(|c| c.matches(&terms)).cloned().collect();
     let ids: Vec<i64> = filtered.iter().map(|c| c.id).collect();
@@ -348,5 +361,68 @@ pub fn Picker(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(v: &[Choice]) -> Vec<(i64, &str)> {
+        v.iter().map(|c| (c.id, c.label.as_str())).collect()
+    }
+
+    fn terms(q: &str) -> Vec<String> {
+        fold(q).split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn fold_lowers_case() {
+        assert_eq!(fold("Trumpet IN Bb 2"), "trumpet in bb 2");
+    }
+
+    #[test]
+    fn fold_removes_diacritics_after_decomposition() {
+        // What the browser's NFD makes of "Fučík Dvořák Ölberg".
+        assert_eq!(fold_decomposed("Fuc\u{30c}i\u{301}k Dvor\u{30c}a\u{301}k O\u{308}lberg"), "fucik dvorak olberg");
+    }
+
+    #[test]
+    fn fold_spells_out_letters_without_decomposition() {
+        assert_eq!(fold_decomposed("Straße Æther Œuvre Øre Łodz Đ"), "strasse aether oeuvre ore lodz d");
+    }
+
+    #[test]
+    fn every_term_must_occur_in_label_detail_or_extra() {
+        let c = Choice::new(1, "Oboe", "Woodwind", "Hautbois");
+        assert!(c.matches(&terms("OBOE wood")));
+        assert!(c.matches(&terms("haut")), "extra text is searched");
+        assert!(c.matches(&terms("bo")), "substrings match");
+        assert!(c.matches(&[]), "an empty query keeps everything");
+        assert!(!c.matches(&terms("oboe brass")), "all terms must match");
+        assert!(!c.matches(&terms("clarinet")));
+    }
+
+    #[test]
+    fn sorted_by_label_with_the_given_comparison_then_by_id() {
+        let options = vec![
+            Choice::new(3, "Tuba", "", ""),
+            Choice::new(2, "Horn", "b", ""),
+            Choice::new(1, "Horn", "a", ""),
+            Choice::new(4, "Alto", "", ""),
+        ];
+        assert_eq!(labels(&sorted(options.clone(), str::cmp)), [(4, "Alto"), (1, "Horn"), (2, "Horn"), (3, "Tuba")]);
+        // A reversed comparison reverses the labels; equal labels stay by id.
+        assert_eq!(
+            labels(&sorted(options, |a: &str, b: &str| b.cmp(a))),
+            [(3, "Tuba"), (1, "Horn"), (2, "Horn"), (4, "Alto")]
+        );
+    }
+
+    #[test]
+    fn sorted_ties_of_the_comparison_go_by_id() {
+        // A comparison that finds every label equal (like a collator for "oboe" / "Oboe").
+        let options = vec![Choice::new(9, "oboe", "", ""), Choice::new(5, "Oboe", "", "")];
+        assert_eq!(labels(&sorted(options, |_: &str, _: &str| Ordering::Equal)), [(5, "Oboe"), (9, "oboe")]);
     }
 }

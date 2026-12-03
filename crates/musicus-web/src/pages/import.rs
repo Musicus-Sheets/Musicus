@@ -316,10 +316,14 @@ pub fn part_label(part: &musicus_api::import::review::ReviewPart) -> String {
 }
 
 /// Order of review pieces (a-browser-sort): by archive number, pieces
-/// without one after those with one, then by title, in the UI language's
-/// collation (numbers by value).
-pub fn cmp_pieces(a: &ReviewPiece, b: &ReviewPiece) -> std::cmp::Ordering {
-    use crate::locale::compare;
+/// without one after those with one, then by title, both with `cmp`
+/// (`locale::compare`: the UI language's collation, numbers by value), then
+/// by id.
+pub fn cmp_pieces(
+    a: &ReviewPiece,
+    b: &ReviewPiece,
+    compare: impl Fn(&str, &str) -> std::cmp::Ordering,
+) -> std::cmp::Ordering {
     let text = |f: &musicus_api::import::review::Field| f.value.clone().unwrap_or_default();
     let (na, nb) = (text(&a.number), text(&b.number));
     na.is_empty()
@@ -329,10 +333,11 @@ pub fn cmp_pieces(a: &ReviewPiece, b: &ReviewPiece) -> std::cmp::Ordering {
         .then(a.id.cmp(&b.id))
 }
 
-/// Names joined with ", " in the UI language's order.
-pub fn sorted_join(names: &[String]) -> String {
+/// Names joined with ", " in the order of `cmp` (`locale::compare`: the UI
+/// language's order).
+pub fn sorted_join(names: &[String], cmp: impl Fn(&str, &str) -> std::cmp::Ordering) -> String {
     let mut v = names.to_vec();
-    crate::locale::sort_by_text(&mut v, |s| s);
+    v.sort_by(|a, b| cmp(a, b));
     v.join(", ")
 }
 
@@ -350,7 +355,7 @@ pub fn preset_name(p: &musicus_api::import::pattern::Preset) -> String {
 /// The first 12 pieces of the preview in display order.
 fn preview_pieces(pieces: &[ReviewPiece]) -> Vec<ReviewPiece> {
     let mut v: Vec<&ReviewPiece> = pieces.iter().collect();
-    v.sort_by(|a, b| cmp_pieces(a, b));
+    v.sort_by(|a, b| cmp_pieces(a, b, crate::locale::compare));
     v.into_iter().take(12).cloned().collect()
 }
 
@@ -524,5 +529,77 @@ fn PreviewTable(pieces: Vec<ReviewPiece>, more: usize) -> Element {
         }
         }
         if more > 0 { p { class: "muted small", {t::import_more_pieces(more)} } }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use musicus_api::import::review::Field;
+    use musicus_api::naming::natural_cmp;
+
+    fn field(v: Option<&str>) -> Field {
+        Field { value: v.map(str::to_owned), ..Field::default() }
+    }
+
+    fn piece(id: Id, number: Option<&str>, title: &str) -> ReviewPiece {
+        ReviewPiece {
+            id,
+            state: ItemState::Pending,
+            level: Level::Green,
+            number: field(number),
+            title: field(Some(title)),
+            composer: Field::default(),
+            arranger: Field::default(),
+            genre: Field::default(),
+            suggestion: None,
+            target: None,
+            score: None,
+            notes: Vec::new(),
+            parts: Vec::new(),
+        }
+    }
+
+    fn order(pieces: &[ReviewPiece], cmp: impl Fn(&str, &str) -> std::cmp::Ordering + Copy) -> Vec<Id> {
+        let mut v: Vec<&ReviewPiece> = pieces.iter().collect();
+        v.sort_by(|a, b| cmp_pieces(a, b, cmp));
+        v.into_iter().map(|p| p.id).collect()
+    }
+
+    #[test]
+    fn pieces_by_number_then_without_number_by_title() {
+        let pieces = [
+            piece(1, None, "Zebra"),
+            piece(2, Some("304"), "Alpha"),
+            piece(3, None, "Anthem"),
+            piece(4, Some("28"), "Yankee"),
+            piece(5, Some(""), "Blank number"),
+        ];
+        // Numbers by the comparison ("28" before "304" by value); an empty
+        // number counts as none.
+        assert_eq!(order(&pieces, natural_cmp), [4, 2, 3, 5, 1]);
+        // The comparison really orders numbers and titles; "none last" stays.
+        assert_eq!(order(&pieces, |a: &str, b: &str| b.cmp(a)), [2, 4, 1, 5, 3]);
+    }
+
+    #[test]
+    fn pieces_with_equal_number_go_by_title_then_by_id() {
+        let pieces = [piece(9, Some("7"), "March"), piece(8, Some("7"), "Hymn"), piece(6, Some("7"), "March")];
+        assert_eq!(order(&pieces, str::cmp), [8, 6, 9]);
+    }
+
+    #[test]
+    fn the_comparison_decides_ties_before_the_id() {
+        // A comparison finding all text equal (like a collator for "march" / "March").
+        let pieces = [piece(2, Some("1"), "march"), piece(1, Some("1"), "March")];
+        assert_eq!(order(&pieces, |_: &str, _: &str| std::cmp::Ordering::Equal), [1, 2]);
+    }
+
+    #[test]
+    fn names_are_joined_in_the_order_of_the_comparison() {
+        let names = ["Woodwinds".to_owned(), "Brass".to_owned(), "percussion".to_owned()];
+        assert_eq!(sorted_join(&names, str::cmp), "Brass, Woodwinds, percussion");
+        assert_eq!(sorted_join(&names, natural_cmp), "Brass, percussion, Woodwinds");
+        assert_eq!(sorted_join(&[], str::cmp), "");
     }
 }

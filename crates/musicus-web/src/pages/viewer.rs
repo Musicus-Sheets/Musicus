@@ -343,7 +343,7 @@ fn neighbours(programme: &Programme, part: &Part) -> (Option<Route>, Option<Rout
         return (None, None);
     };
     let pick = |idx: usize| -> Option<Route> {
-        let parts: Vec<&Part> = crate::names::sorted(&programme.items.get(idx)?.score.parts)
+        let parts: Vec<&Part> = crate::names::sorted(&programme.items.get(idx)?.score.parts, crate::locale::compare)
             .into_iter()
             .filter(|p| p.file.is_some())
             .collect();
