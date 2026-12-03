@@ -21,6 +21,19 @@ fn test_report_unit_tests() {
     assert!(out.status.success(), "{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 }
 
+/// `scripts/test_test_history.py`: the charts and the issue "Tests on main" of the workflow `Tests`
+/// (a-test-history): the window of runs, the result of each run, the tests that were not always
+/// green, well-formed SVG, coverage per goal.
+#[test]
+fn test_history_unit_tests() {
+    let script = repo().join("scripts/test_test_history.py");
+    let Some(out) = ["python3", "python"].iter().find_map(|py| Command::new(py).arg(&script).output().ok()) else {
+        eprintln!("no Python: test history script not tested");
+        return;
+    };
+    assert!(out.status.success(), "{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+}
+
 /// `scripts/test_e2e_tools.py`: the JUnit file of a browser test (`scripts/e2e-junit.py`) and the
 /// merge gate of the workflow `Tests` (`scripts/test-gate.sh`; a-test-report, a-e2e-ci).
 #[test]

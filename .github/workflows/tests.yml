@@ -12,6 +12,8 @@ name: Tests
 #   - one comment on the pull request, updated in place (hidden marker; not for forks),
 #   - the artifact `test-report` (report.json = the next run's baseline; kept 90 days on main).
 # Regressions: compared with the report of the last successful run on main (its artifact).
+# After a push to main, `history` turns the report.json of the last 15 runs into charts (branch
+# `test-history`) and the text of the issue "Tests on main" (label `test-history`; a-test-history).
 # `tests` is the merge gate (make it the required status check; rust.yml has no test jobs). It fails
 # when a test failed or was flaky (failed first, passed on a retry: .config/nextest.toml sets the
 # retries), when a doctest failed, or when results are missing (a build or a job failed).
@@ -23,7 +25,9 @@ on:
   push:
     branches: [main]
 concurrency:
-  group: tests-${{ github.ref }}
+  # Pull requests: a new push cancels the running tests. Main: one group per commit, so every commit
+  # runs to its end and has a result in the history (a-test-history).
+  group: tests-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -319,6 +323,15 @@ jobs:
           path: report/
           if-no-files-found: ignore
           retention-days: ${{ github.event_name == 'push' && 90 || 14 }}
+      # Only report.json, for the job `history` of this run (a-test-history), which stores it on the
+      # branch test-history; earlier runs' copies are a fallback when the branch lacks a report.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        with:
+          name: test-history-entry
+          path: report/report.json
+          if-no-files-found: ignore
+          retention-days: 90
 
       # Informational only: a failure here (e.g. a read-only token) must not fail the pull request.
       - name: Comment on the pull request
@@ -349,3 +362,111 @@ jobs:
       - name: Failing, flaky or missing tests
         if: ${{ !cancelled() }}
         run: scripts/test-gate.sh results report/report.json
+
+  # The history of main (a-test-history): charts of the last runs and the issue "Tests on main".
+  # Informational: `continue-on-error`, so a failure here never makes the run (or the next run's
+  # baseline, the last successful run) red. One at a time; runs on main no longer cancel each other.
+  history:
+    needs: tests
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tests.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    concurrency:
+      group: test-history
+      cancel-in-progress: false
+    permissions:
+      contents: write # the branch test-history (the charts)
+      actions: read # the reports of earlier runs
+      issues: write # the issue "Tests on main" and its label
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      HISTORY_RUNS: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Missing when the job tests stopped before writing its report: the run then shows as failed.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: test-history-entry
+          path: history/reports/${{ github.run_id }}
+      # The stored history: runs.json + reports/<id>/report.json of the last runs, kept on the branch
+      # test-history so that it outlives the artifacts (GitHub deletes them after 90 days at most).
+      - name: Stored history (branch test-history)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p history/stored
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          if git -c http.extraheader="AUTHORIZATION: basic $auth" clone -q --depth 1 --branch test-history \
+               "https://github.com/$REPO.git" "$RUNNER_TEMP/previous" 2>/dev/null; then
+            cp -r "$RUNNER_TEMP/previous/runs.json" "$RUNNER_TEMP/previous/reports" history/stored/ 2>/dev/null || true
+          else
+            echo "::notice::No branch test-history yet: the history starts from the artifacts."
+          fi
+          [[ -f history/stored/runs.json ]] || echo '[]' >history/stored/runs.json
+      - name: Runs and missing reports
+        env:
+          CONCLUSION: ${{ needs.tests.result }}
+        run: |
+          gh run list --repo "$REPO" --workflow tests.yml --branch main --event push --status completed \
+            --limit 40 --json databaseId,number,headSha,displayTitle,conclusion,createdAt,url >history/earlier.json
+          # This run is not completed yet: its result is that of the job tests.
+          gh run view "$RUN_ID" --repo "$REPO" --json databaseId,number,headSha,displayTitle,createdAt,url \
+            | jq --arg c "$CONCLUSION" '.conclusion = $c' >history/current.json
+          jq -s '.[0] + [.[1]]' history/earlier.json history/current.json >history/runs.json
+          # Reports the store lacks (first run, runs whose job history did not run): artifact
+          # test-history-entry, or for runs older than it the full test-report, while they exist.
+          jq -r --argjson n "$HISTORY_RUNS" \
+            'sort_by(.createdAt) | map(select(.conclusion != "cancelled" and .conclusion != "skipped")) | .[-$n:] | .[].databaseId' \
+            history/earlier.json |
+            while read -r id; do
+              [[ ! -f "history/stored/reports/$id/report.json" ]] || continue
+              dir="history/reports/$id"
+              gh run download "$id" --repo "$REPO" --name test-history-entry --dir "$dir" 2>/dev/null ||
+                gh run download "$id" --repo "$REPO" --name test-report --dir "$dir" 2>/dev/null ||
+                echo "::notice::Run $id: no report (artifact expired?)"
+            done
+      - name: Charts and issue text
+        run: |
+          python3 scripts/test-history.py --limit "$HISTORY_RUNS" \
+            --runs history/stored/runs.json --runs history/runs.json \
+            --reports history/stored/reports --reports history/reports \
+            --out history/out --save "$RUNNER_TEMP/site" \
+            --image-base "https://raw.githubusercontent.com/$REPO/test-history/$RUN_ID"
+      # The branch holds the stored history and this run's charts (one folder per run id, so no
+      # cached image is shown in place of a newer one). It is one commit, replaced every time: the
+      # files carry the history, so the branch never grows beyond the last 15 runs.
+      - name: Publish the charts and the history (branch test-history)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          site="$RUNNER_TEMP/site"
+          mkdir -p "$site/$RUN_ID"
+          cp history/out/*.svg "$site/$RUN_ID/"
+          printf '%s\n' "# test-history" "" \
+            "Charts of the issue \"Tests on main\" and the report.json of the last runs on main (runs.json, reports/)," \
+            "written by the workflow Tests (job history, a-test-history). Every push to main replaces this branch:" \
+            "do not commit here." >"$site/README.md"
+          cd "$site"
+          git init -q -b test-history
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Test history after run $RUN_ID"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push -q --force "https://github.com/$REPO.git" HEAD:test-history
+      - name: Issue "Tests on main"
+        run: |
+          cat history/out/issue.md >>"$GITHUB_STEP_SUMMARY"
+          gh label create test-history --repo "$REPO" --color 1d76db --force \
+            --description "The test history of main, written by the workflow Tests"
+          number="$(gh issue list --repo "$REPO" --label test-history --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [[ -z "$number" ]]; then
+            gh issue create --repo "$REPO" --title "Tests on main" --label test-history --body-file history/out/issue.md
+          else
+            gh issue edit "$number" --repo "$REPO" --body-file history/out/issue.md
+          fi

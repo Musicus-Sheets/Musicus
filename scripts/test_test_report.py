@@ -192,6 +192,29 @@ class Requirements(unittest.TestCase):
         self.assertEqual([r["unmatched"] for r in req["rows"] if r["id"] == "R-E"],
                          [["crates/musicus-api/src/ink.rs::renamed"]])
 
+    def test_coverage_per_goal(self) -> None:
+        def refines(*targets: str) -> dict:
+            return {"refines": [{"target": t} for t in targets]}
+        items = [
+            {"id": "G-1", "level": 1, "status": "accepted", "title": "One", "links": {}},
+            {"id": "G-2", "level": 1, "status": "accepted", "title": "Two", "links": {}},
+            {"id": "G-3", "level": 1, "status": "proposed", "title": "Later", "links": {}},
+            {"id": "F-1", "level": 2, "status": "implemented", "links": refines("G-1", "G-2")},
+            {"id": "F-2", "level": 2, "status": "implemented", "links": refines("G-2")},
+            {"id": "F-3", "level": 2, "status": "proposed", "links": refines("G-3")},
+            # Serves both goals through F-1 and G-2 again through F-2: counted once per goal.
+            dict(self.item("R-A", ["e2e/smoke.mjs"]), links={**refines("F-1", "F-2"), "verified_by": [{"target": "e2e/smoke.mjs"}]}),
+            dict(self.item("R-B", []), links=refines("F-2")),
+            # Only accepted: not counted, so G-3 stays empty.
+            dict(self.item("R-C", [], status="accepted"), links=refines("F-3")),
+        ]
+        goals = tr.requirement_coverage(items, {})["goals"]
+        self.assertEqual(list(goals), ["G-1", "G-2", "G-3"])
+        self.assertEqual(goals["G-1"], {"title": "One", "status": "accepted", "passing": 0, "failing": 0,
+                                        "not in this run": 1, "untested": 0})
+        self.assertEqual((goals["G-2"]["not in this run"], goals["G-2"]["untested"]), (1, 1))
+        self.assertEqual(sum(v for k, v in goals["G-3"].items() if k not in ("title", "status")), 0)
+
 
 class Comparison(unittest.TestCase):
     def test_regressions_against_main(self) -> None:
@@ -238,6 +261,7 @@ class EndToEnd(unittest.TestCase):
         stored = json.loads((d / "report.json").read_text(encoding="utf-8"))
         self.assertEqual(stored["tests"]["musicus-api::naming::tests::keys"], "failed")
         self.assertNotIn("rows", stored["requirements"])
+        self.assertIn("goals", stored["requirements"])  # read by scripts/test-history.py
 
         # The next run, with that report as the baseline: the failing test is fixed, one is gone.
         junit.write_text(JUNIT.replace('<failure message="assertion failed">left != right</failure>', "")

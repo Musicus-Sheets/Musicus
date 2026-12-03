@@ -13,7 +13,8 @@ Inputs:
   --baseline FILE  report.json of the last run on main. Optional; without it there is no comparison.
   --root DIR       repository root, to make lcov paths relative (default: current directory).
 Outputs:
-  --json FILE      this run's report.json (the next run's baseline).
+  --json FILE      this run's report.json (the next run's baseline; also read by scripts/test-history.py,
+                   a-test-history: counts, coverage per crate, requirement coverage per goal).
   --markdown FILE  the short report (PR comment): counts, regressions, coverage, requirements.
   --full FILE      the same plus the list of every test (job summary).
 Exit status 0 unless the inputs cannot be read: failing tests fail the test step itself.
@@ -221,7 +222,40 @@ def requirement_coverage(items: list[dict], tests: dict[str, dict]) -> dict:
     total = len(rows)
     tested = sum(1 for r in rows if r["state"] != "untested")
     passing = sum(1 for r in rows if r["state"] == "passing")
-    return {"total": total, "tested": tested, "passing": passing, "rows": rows}
+    return {"total": total, "tested": tested, "passing": passing, "rows": rows,
+            "goals": goal_coverage(items, {r["id"]: r["state"] for r in rows})}
+
+
+def goals_of(item: dict, by_id: dict[str, dict], seen: frozenset = frozenset()) -> set[str]:
+    """The goals (level 1) an item serves: its `refines` links followed upwards (R -> F -> G), every path."""
+    out: set[str] = set()
+    for link in item.get("links", {}).get("refines", []):
+        target = link["target"]
+        parent = by_id.get(target)
+        if parent is None or target in seen:
+            continue
+        if parent.get("level") == 1:
+            out.add(target)
+        else:
+            out |= goals_of(parent, by_id, seen | {target})
+    return out
+
+
+def goal_coverage(items: list[dict], states: dict[str, str]) -> dict[str, dict]:
+    """Per goal: its title and status, and how many of the scored requirements (`states`: id -> state
+    of `requirement_coverage`) that serve it are in each state. A requirement serving several goals
+    counts for each. Every goal is listed, also one without scored requirements (all zero)."""
+    by_id = {i["id"]: i for i in items}
+    goals = {
+        i["id"]: {"title": i.get("title", ""), "status": i.get("status", ""),
+                  "passing": 0, "failing": 0, "not in this run": 0, "untested": 0}
+        for i in sorted(items, key=lambda i: i["id"]) if i.get("level") == 1
+    }
+    for rid, state in states.items():
+        for goal in goals_of(by_id[rid], by_id):
+            if goal in goals:
+                goals[goal][state] += 1
+    return goals
 
 
 # ---- comparison ----------------------------------------------------------------------------------
