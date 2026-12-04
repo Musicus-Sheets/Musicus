@@ -19,7 +19,7 @@ Human-oriented docs: `docs/technical` (Typst, submodule). Requirements: `docs/re
 | `workflows.md` | Build/test commands, environment pitfalls, recipes, definition of done | before committing |
 | `glossary.md` | UI terms English ↔ German (agreed/proposed), key names per language | before writing or translating UI messages |
 | `status.md` | Implemented vs. missing, test gaps, known debt | planning new work |
-| `check.py` | Consistency checker for this folder | run before every commit |
+| `check.py` | Consistency checker for this folder (tests: `test_check.py`) | run before every commit |
 
 ## Reference syntax used everywhere
 
@@ -48,4 +48,6 @@ Same commit as the code change:
 
 `check.py` verifies: every source file listed in the code map; every listed path exists; every
 requirement ID mentioned exists and is not deprecated; every `d-`/`a-` decision referenced is defined;
-every `d-` label exists in the technical docs; with `--since REF`: code changed ⇒ `docs/agents/` changed.
+every `d-` label exists in the technical docs; with `--since REF` (or `--staged`): code changed ⇒ `docs/agents/` changed
+(escape hatch `AGENT_DOCS_UNCHANGED`), and a decision section in `decisions.md` added, changed or removed ⇒
+a reminder to check `docs/technical` if its pointer did not change (never an error; a-tech-docs-check). Tests: `test_check.py`.

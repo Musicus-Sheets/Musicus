@@ -4,7 +4,7 @@
 
 ```sh
 cargo build                       # api + server (web excluded from default-members)
-cargo test                        # api unit, i18n unit + catalogue checks, server unit, API integration tests, no_prose, release scripts + program smoke test (tests/release_tools.rs; needs python3, git), test-report and test-history scripts (tests/ci_tools.rs)
+cargo test                        # api unit, i18n unit + catalogue checks, server unit, API integration tests, no_prose, release scripts + program smoke test (tests/release_tools.rs; needs python3, git), test-report, test-history, e2e-tools scripts and docs/agents/check.py (tests/ci_tools.rs)
 cargo test -p musicus-web         # client unit tests on the host (errors.rs: texts, pseudo-locale check); not in default-members
 cargo run --release -p musicus-server --example layout_report -- a.pdf …   # system detection per page (regressions)
 cargo clippy --all-targets        # must be warning-free
@@ -45,7 +45,8 @@ node e2e/german.mjs <admin-invite-url> [shots]   # German run (fresh data dir; d
 node e2e/outage.mjs target/debug/musicus-server <web dir> 8191 [shots]   # stop/start/update with an open reader; starts its own server (port and port+1)
 scripts/run-e2e.sh smoke|smoke-firefox|german|pseudo|outage [out-dir]   # one e2e test exactly like CI (workflow `Tests`, E2E_JUNIT=<file> for its JUnit): fresh server, invite from its log; needs the release server + client (MUSICUS_SERVER, MUSICUS_WEB) and `cd e2e && npm ci && npx playwright install chromium`
 python3 scripts/i18n-review.py de > review-de.md   # side-by-side English | German for the maintainer's review (not shipped)
-python3 docs/agents/check.py [--since <ref>]
+python3 docs/agents/check.py [--since <ref>|--staged]   # code ⇒ docs/agents changed (else AGENT_DOCS_UNCHANGED="<reason>"); decision in decisions.md changed without a docs/technical pointer change ⇒ REMINDER, in CI a warning annotation, never a failure (a-tech-docs-check); CI does not set AGENT_DOCS_UNCHANGED
+python3 docs/agents/test_check.py   # tests of check.py (also run by cargo test, tests/ci_tools.rs)
 uv run docs/requirements/tools/validate.py
 docker compose up -d --build
 ```
@@ -212,12 +213,18 @@ change both together. The version on the title pages comes from the workspace ve
 
 ### Change a design decision
 Read the entry in `decisions.md` (Serves / If you change it). If a served requirement would no longer hold: ask the user; update the requirement first. Update `decisions.md`; for `d-*` also `docs/technical/chapters/10-decisions.typ` (or tell the user).
+Any added, changed or removed `### <id>` section (`a-*` too) without a change of the `docs/technical` pointer in the
+same range makes `check.py --since`/`--staged` print a REMINDER (in CI a warning annotation on the pull request; it
+never fails, a-tech-docs-check). Act on it: check whether the technical docs describe the decision or what it shapes;
+if they do, update them (own docs pull request on a branch of the same name, then the pointer; recipe "Change
+documentation in a submodule" above); if not, say so in the pull request.
 
 ## Definition of done (every change)
 
 - [ ] `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check` clean; web clippy clean if client touched.
 - [ ] Client changes: built with `dx build` and exercised (ideally `e2e/smoke.mjs`); `scripts/check-ui-literals.py` clean; new texts in the catalogue (`e2e/pseudo.mjs` for new pages).
-- [ ] `docs/agents/*` describe the new state; `python3 docs/agents/check.py --since <base>` passes.
+- [ ] `docs/agents/*` describe the new state; `python3 docs/agents/check.py --since <base>` passes; each REMINDER about a
+      changed decision acted on (`docs/technical` checked, updated where it describes it; a-tech-docs-check).
 - [ ] Requirements updated and validated; docs submodule pull requests merged first, then pointers updated with
       `./scripts/update-submodules.sh` so that `./scripts/check-submodules.sh` passes.
 - [ ] User-visible change: `docs/user-guide` text and screenshots updated (or user told).
