@@ -45,3 +45,16 @@ fn e2e_tools_unit_tests() {
     };
     assert!(out.status.success(), "{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 }
+
+/// `docs/agents/test_check.py`: the agent-docs check `docs/agents/check.py`, mainly its
+/// technical-docs reminder (a-tech-docs-check): a decision changed in `decisions.md` without a
+/// change of the `docs/technical` pointer gives a reminder (in CI a warning annotation), never a failure.
+#[test]
+fn agent_docs_check_unit_tests() {
+    let script = repo().join("docs/agents/test_check.py");
+    let Some(out) = ["python3", "python"].iter().find_map(|py| Command::new(py).arg(&script).output().ok()) else {
+        eprintln!("no Python: agent docs check not tested");
+        return;
+    };
+    assert!(out.status.success(), "{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+}
