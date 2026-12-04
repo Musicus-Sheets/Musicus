@@ -39,6 +39,9 @@ in the same commit:
 Then run the checks below. `python3 docs/agents/check.py --since <base-ref>` fails if code changed
 without any change under `docs/agents/`. If a change truly needs no doc update (pure formatting,
 comment typo), set `AGENT_DOCS_UNCHANGED="<reason>"` for that run and say so in the commit message.
+If a decision in `docs/agents/decisions.md` was added, changed or removed while the `docs/technical` pointer did not
+change, it prints a REMINDER (in CI a warning on the pull request) but does not fail: check whether the technical docs
+describe that decision, and update them if they do.
 
 ## Commands
 
