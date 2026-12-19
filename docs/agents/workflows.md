@@ -211,13 +211,15 @@ change both together. The version on the title pages comes from the workspace ve
 4. Update `docs/agents/*` (this folder) and run `check.py`.
 
 ### Change a design decision
-Read the entry in `decisions.md` (Serves / If you change it). If a served requirement would no longer hold: ask the user; update the requirement first. Update `decisions.md`; for `d-*` also `docs/technical/chapters/10-decisions.typ` (or tell the user).
+Read the entry in `decisions.md` (Serves / If you change it). If a served requirement would no longer hold: ask the user; update the requirement first. Update `decisions.md`; for `d-*` also `docs/technical/chapters/10-decisions.typ`, and every chapter the decision shapes (map in `README.md`; only report it as outdated instead when the user agrees).
 
 ## Definition of done (every change)
 
 - [ ] `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check` clean; web clippy clean if client touched.
 - [ ] Client changes: built with `dx build` and exercised (ideally `e2e/smoke.mjs`); `scripts/check-ui-literals.py` clean; new texts in the catalogue (`e2e/pseudo.mjs` for new pages).
 - [ ] `docs/agents/*` describe the new state; `python3 docs/agents/check.py --since <base>` passes.
+- [ ] `docs/technical` updated for architecture/pattern, tests/CI, schema, API, deployment/updates, i18n or decision changes
+      (chapters by concept: map in `README.md`), or the user agreed to only a report.
 - [ ] Requirements updated and validated; docs submodule pull requests merged first, then pointers updated with
       `./scripts/update-submodules.sh` so that `./scripts/check-submodules.sh` passes.
 - [ ] User-visible change: `docs/user-guide` text and screenshots updated (or user told).

@@ -21,6 +21,27 @@ Human-oriented docs: `docs/technical` (Typst, submodule). Requirements: `docs/re
 | `status.md` | Implemented vs. missing, test gaps, known debt | planning new work |
 | `check.py` | Consistency checker for this folder | run before every commit |
 
+## Technical docs (`docs/technical/chapters/`): topic → chapter
+
+Update them in the same change (`/AGENTS.md`). Search by concept with this map, then grep for identifiers.
+
+| Topic | Chapter (`<label>`) |
+| --- | --- |
+| Purpose, audience, other documents, shaping requirements R1–R7, **repository layout table** (top-level paths, `e2e/`, `.devcontainer/`, `scripts/…`) | `01-introduction.typ` |
+| Components at run time, how they interact, compile-time dependencies | `02-system-overview.typ` (`<overview>`) |
+| `musicus-api`: errors, DTOs, `naming`, `import` proposals, ink format (coordinates, encoding, merge) | `03-api-crate.typ` (`<api>`, `<api-import>`) |
+| Server units: config/start, state, db pools, blobs, cache, auth, access, router/middleware, **handler modules = endpoint areas**, error mapping, processors, layout | `04-server.typ` (`<server>`) |
+| Data model: entities and relations, tables by area, notable schema choices | `05-data-model.typ` (`<data>`) |
+| Web client: sub units, start-up/navigation, `api`, JS bridge, ink, pages (library, reader, inline management, mass import, assignment picker, tag entry) | `06-web-client.typ` (`<client>`) |
+| Interaction flows: invite, login, burst download, programme prefetch, upload, archive import, saving annotations, access changes | `07-flows.typ` (`<flows>`, `<flow-…>`) |
+| Build, data folder, run-time layout, listening address, container image, operation | `08-deployment.typ` (`<deployment>`) |
+| Tests per level (unit, integration, e2e runs), test commands, **CI workflow, test report, coverage, merge gate, history of `main`**, prototypes | `09-quality.typ` (`<quality>`, `<quality-ci>`) |
+| Architecture decisions `d-*` (and some `a-*`) for humans | `10-decisions.typ` (`<decisions>`, `<d-…>`) |
+| Domain glossary (part, score, grant, set, revision, …; not UI translations) | `11-glossary.typ` (`<glossary>`) |
+| System view: detection on the server, reading sequence, views, reader, librarian corrections, limits | `12-system-view.typ` (`<system-view>`) |
+| i18n: principles, units (`musicus-i18n`, `locale`, `naming`, `part_index`), phases, languages | `13-i18n.typ` (`<i18n>`) |
+| Updates/downgrades: versions, downgrade window, database updates and previews, fallbacks, version marker, update runner, start-up, open clients, backup/restore, **CI checks (db-check)**, release pipeline, platforms, roadmap | `14-updates.typ` (`<updates>`, `<updates-…>`) |
+
 ## Reference syntax used everywhere
 
 - Requirement IDs: `G-001` (goal, L1), `F-ACL-001` (feature, L2), `R-ACL-001` (requirement, L3).
@@ -44,7 +65,9 @@ Same commit as the code change:
 5. New non-obvious choice → `decisions.md` entry (`a-<name>`; or `d-<name>` if also added to the Typst
    decision records) listing requirement IDs it serves and what breaks if changed.
 6. Feature done / gap closed / new gap → `status.md`; requirement status in `docs/requirements`.
-7. Run `python3 docs/agents/check.py` (and `--since <base>` before pushing).
+7. Architecture/pattern, tests/CI, schema, API, deployment/updates, i18n or decision changed → `docs/technical`
+   chapters per the map above (submodule branch of the same name, own pull request, then the pointer).
+8. Run `python3 docs/agents/check.py` (and `--since <base>` before pushing).
 
 `check.py` verifies: every source file listed in the code map; every listed path exists; every
 requirement ID mentioned exists and is not deprecated; every `d-`/`a-` decision referenced is defined;

@@ -31,7 +31,11 @@ in the same commit:
 - update requirement files in `docs/requirements` if behaviour changed (status, `implemented_by`,
   `verified_by`, new requirements for new behaviour), then run
   `uv run docs/requirements/tools/validate.py` (commit inside the submodule on a branch, then the pointer);
-- tell the user if `docs/technical` (human docs, Typst) is now outdated, or update it;
+- update `docs/technical` (human docs, Typst) in the same change (own docs pull request on a branch of the same name,
+  then the pointer; see Submodules) when it touches architecture or a new pattern, tests and CI, data model and schema,
+  API and endpoints, deployment and updates, i18n, or adds/changes a decision in `docs/agents/decisions.md`. Find the
+  chapters by concept with the map in `docs/agents/README.md`, not only by identifiers. Only report it as outdated
+  instead when the user agrees. Delegating to a subagent: the task includes the technical docs, or you do them;
 - if the change is visible to users (UI labels, workflows, installation, settings), update
   `docs/user-guide` (Typst submodule; button names via `#ui("…")`) and regenerate its screenshots
   with `docs/user-guide/tools/screenshots.mjs` (see its README), or tell the user it is outdated.
