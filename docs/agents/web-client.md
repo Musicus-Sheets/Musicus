@@ -19,20 +19,24 @@ from `errors.ftl` (a-error-codes). Dates/times: `locale::format_time`/`format_da
 ## Sorting (a-browser-sort, R-I18N-008)
 
 Every displayed list of names is sorted in the browser with `locale::compare` (`Intl.Collator(<UI language>,
-{numeric: true, sensitivity: "base"})`, ties by code point); the server's `ORDER BY … COLLATE NOCASE` is only a stable
-default and `LIMIT 1000` (library) a cap.
+{numeric: true, sensitivity: "base"})`, ties by code point; the interpretation of its answer is the pure `locale::order`);
+the server's `ORDER BY … COLLATE NOCASE` is only a stable default and `LIMIT 1000` (library) a cap. The sorting
+functions below that do more than sort (`picker::sorted`, `suggest::suggestions`, `names::sorted`, `import::cmp_pieces`,
+`import::sorted_join`, `library::sorted`, `instruments::by_family`) take the comparison as a last parameter
+`cmp: impl Fn(&str, &str) -> Ordering`; callers pass `locale::compare`, host unit tests a test comparator
+(a-sort-parameter).
 
 | List | Where | Order |
 | --- | --- | --- |
 | library pieces | `library::sorted` | title; or archive number (numbers by value), pieces without number last, then title |
-| parts of a piece (library, programme view, piece editor, reader neighbours) | `names::sorted` / `cmp_names` | composed name |
+| parts of a piece (library, programme view, piece editor, reader neighbours) | `names::sorted` | composed name (equal names: server order) |
 | instruments page | `instruments::by_family` | families (instruments without family "Other" last), then names |
 | family suggestions | `instruments.rs` `families` | collator, duplicates ignoring case dropped |
 | groups | `groups.rs` | name |
 | users | `users::sorted_users` | display name |
 | picker options and assigned chips (members, grants, part instruments, programme pieces, review instruments) | `picker::sorted` | label, then id |
 | tag / family suggestions | `suggest::suggestions` | rank (prefix, word prefix, contains), then collator |
-| import review pieces (before paging), import preview | `import::cmp_pieces` | archive number (none last), then title |
+| import review pieces (before paging), import preview | `import::cmp_pieces` | archive number (none last), then title, then id |
 | import review "Instruments to confirm" choices | `import_review.rs` | instrument name |
 | readers of a review part | `import::sorted_join` | group name |
 | programmes | server | date (not text) |
@@ -183,7 +187,7 @@ Users: group members (label display name, detail username), instrument grants an
 
 ## Suggestions (`suggest.rs`, a-tag-suggest)
 
-`suggestions(all, query, exclude)`: `picker::fold` (case, diacritics); rank 0 = starts with the query, 1 = a word starts with it, 2 = contains it; within a rank by `locale::compare`, max 8; entries in `exclude` (ignoring case) dropped; empty query ⇒ none. `on_key(e, items, open, active)`: ↓/↑ cycle `active` (nothing active until pressed, so Enter keeps its normal meaning), Enter/Tab with an active item take it (prevented), Escape closes (prevented, propagation stopped) ⇒ `(handled, taken)`. `SuggestList`: `ul.suggest[role=listbox]`, items `li[role=option][id=<list>-<i>]`, `onmousedown` prevented (the input keeps focus, so the tag input's blur-commit does not fire), click takes. `SuggestInput {value, options, placeholder, label, required}`: input `role=combobox` + list in `.suggest-wrap`; open on input, closed on blur/take/Escape; hides a single suggestion equal to the value.
+`suggestions(all, query, exclude, cmp)`: `picker::fold` (case, diacritics); rank 0 = starts with the query, 1 = a word starts with it (words split at every non-alphanumeric character), 2 = contains it; within a rank by `cmp` (callers: `locale::compare`), max 8; entries in `exclude` (ignoring case) dropped; empty query ⇒ none. `on_key(e, items, open, active)`: ↓/↑ cycle `active` (nothing active until pressed, so Enter keeps its normal meaning), Enter/Tab with an active item take it (prevented), Escape closes (prevented, propagation stopped) ⇒ `(handled, taken)`. `SuggestList`: `ul.suggest[role=listbox]`, items `li[role=option][id=<list>-<i>]`, `onmousedown` prevented (the input keeps focus, so the tag input's blur-commit does not fire), click takes. `SuggestInput {value, options, placeholder, label, required}`: input `role=combobox` + list in `.suggest-wrap`; open on input, closed on blur/take/Escape; hides a single suggestion equal to the value.
 
 `TagInput` (prop `suggestions`): the input sits in `span.tag-entry-wrap` (positioned), the list hangs under it wherever it is among the chips; options = known tags minus chosen ones; a taken suggestion goes through `add` like typed text; comma/Enter without an active suggestion commit the typed text. `ScoreFields` loads the known tags with `GET /api/tags`.
 

@@ -18,8 +18,14 @@ use dioxus::prelude::*;
 const MAX: usize = 8;
 
 /// Known values matching `query`, best first, without those in `exclude`
-/// (ignoring case). Empty query: none.
-pub fn suggestions(all: &[String], query: &str, exclude: &[String]) -> Vec<String> {
+/// (ignoring case). Empty query: none. Within a rank by `cmp`
+/// (`locale::compare`: the UI language's order, a-browser-sort).
+pub fn suggestions(
+    all: &[String],
+    query: &str,
+    exclude: &[String],
+    cmp: impl Fn(&str, &str) -> std::cmp::Ordering,
+) -> Vec<String> {
     let q = fold(query.trim());
     if q.is_empty() {
         return Vec::new();
@@ -41,8 +47,7 @@ pub fn suggestions(all: &[String], query: &str, exclude: &[String]) -> Vec<Strin
             }
         })
         .collect();
-    // Within a rank in the UI language's order (a-browser-sort).
-    ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| crate::locale::compare(a.1, b.1)));
+    ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| cmp(a.1, b.1)));
     ranked.into_iter().take(MAX).map(|(_, v)| v.clone()).collect()
 }
 
@@ -134,7 +139,7 @@ pub fn SuggestInput(
     let list_id = format!("suggest-{uid}");
     let mut open = use_signal(|| false);
     let mut active = use_signal(|| None::<usize>);
-    let items = suggestions(&options, &value.read(), &[]);
+    let items = suggestions(&options, &value.read(), &[], crate::locale::compare);
     // Nothing to suggest when the value is exactly the only match.
     let items: Vec<String> = if items.len() == 1 && items[0] == *value.read() { Vec::new() } else { items };
     let shown = open() && !items.is_empty();
@@ -177,5 +182,70 @@ pub fn SuggestInput(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strings(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    fn suggest(all: &[&str], query: &str, exclude: &[&str]) -> Vec<String> {
+        suggestions(&strings(all), query, &strings(exclude), str::cmp)
+    }
+
+    #[test]
+    fn an_empty_query_suggests_nothing() {
+        assert!(suggest(&["march", "polka"], "", &[]).is_empty());
+        assert!(suggest(&["march", "polka"], "   ", &[]).is_empty());
+    }
+
+    #[test]
+    fn prefix_before_word_prefix_before_substring() {
+        let all = ["xmas mix", "concert march", "march", "marching band", "sea"];
+        // "xmas mix": contains "ma" only (inside "xmas"); "concert march": a word starts with it.
+        assert_eq!(suggest(&all, "ma", &[]), ["march", "marching band", "concert march", "xmas mix"]);
+    }
+
+    #[test]
+    fn words_are_split_at_every_non_alphanumeric_character() {
+        assert_eq!(suggest(&["pre-war", "post/war", "software"], "war", &[]), ["post/war", "pre-war", "software"]);
+    }
+
+    #[test]
+    fn case_and_surrounding_spaces_are_ignored() {
+        assert_eq!(suggest(&["Polka", "march"], "  POL ", &[]), ["Polka"]);
+    }
+
+    #[test]
+    fn values_without_the_query_are_left_out() {
+        assert_eq!(suggest(&["march", "polka", "waltz"], "l", &[]), ["polka", "waltz"]);
+        assert!(suggest(&["march"], "tango", &[]).is_empty());
+    }
+
+    #[test]
+    fn excluded_values_are_left_out_ignoring_case() {
+        assert_eq!(suggest(&["Christmas", "Church", "chorale"], "ch", &["CHRISTMAS", "chorale"]), ["Church"]);
+    }
+
+    #[test]
+    fn the_comparison_orders_within_a_rank_only() {
+        let all = strings(&["beta", "alpha", "b-side alpha", "gamma alpha"]);
+        let reversed = |a: &str, b: &str| b.cmp(a);
+        // Rank 0 holds "alpha" only, rank 1 the two others, reversed by the comparison.
+        assert_eq!(suggestions(&all, "al", &[], reversed), ["alpha", "gamma alpha", "b-side alpha"]);
+        assert_eq!(suggestions(&all, "al", &[], str::cmp), ["alpha", "b-side alpha", "gamma alpha"]);
+    }
+
+    #[test]
+    fn at_most_eight_best_first() {
+        let all: Vec<String> = (0..10).map(|i| format!("x{i} tag")).chain(["tag 1".to_owned()]).collect();
+        let got = suggestions(&all, "tag", &[], str::cmp);
+        assert_eq!(got.len(), MAX);
+        assert_eq!(got[0], "tag 1", "the prefix match is kept although it sorts last by text");
+        assert_eq!(got[1..], strings(&["x0 tag", "x1 tag", "x2 tag", "x3 tag", "x4 tag", "x5 tag", "x6 tag"]));
     }
 }
